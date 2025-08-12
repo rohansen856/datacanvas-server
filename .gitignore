@@ -1,0 +1,29 @@
+# Python cache files
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environment
+venv/
+env/
+*.env
+*.env.*
+
+# FastAPI specific
+*.log
+*.db
+*.sqlite3
+
+# IDE specific
+.vscode/
+.idea/
+*.iml
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+uploads/
+projects/
+governed_views/
+archives/
