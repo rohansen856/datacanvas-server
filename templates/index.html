@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DataCanvas Web</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; }
+        .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+        .header { background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .main-grid { display: grid; grid-template-columns: 200px 1fr 300px; gap: 20px; height: calc(100vh - 140px); }
+        .sidebar, .right-panel { background: white; border-radius: 8px; padding: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .main-area { display: flex; flex-direction: column; gap: 15px; }
+        .data-table-container, .mid-strip, .bottom-tools { background: white; border-radius: 8px; padding: 15px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .data-table-container { flex: 1; overflow: auto; }
+        .mid-strip { background: #ffe6e6; border: 2px solid #ff9999; }
+        .button { background: #007bff; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer; margin: 2px; }
+        .button:hover { background: #0056b3; }
+        .button.secondary { background: #6c757d; }
+        .input { padding: 8px; border: 1px solid #ddd; border-radius: 4px; width: 100%; margin: 2px 0; }
+        .table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        .table th, .table td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+        .table th { background: #f8f9fa; font-weight: 600; }
+        .chart-container { text-align: center; margin: 20px 0; }
+        .chart-container img { max-width: 100%; height: auto; border-radius: 4px; }
+        .flex { display: flex; gap: 10px; align-items: center; }
+        .flex-wrap { flex-wrap: wrap; }
+        .hidden { display: none; }
+        .status { padding: 10px; margin: 10px 0; border-radius: 4px; }
+        .status.success { background: #d4edda; border: 1px solid #c3e6cb; color: #155724; }
+        .status.error { background: #f8d7da; border: 1px solid #f5c6cb; color: #721c24; }
+        .column-list { max-height: 200px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; }
+        .column-item { padding: 5px; border-bottom: 1px solid #eee; }
+        .column-item:last-child { border-bottom: none; }
+        .column-item input[type="checkbox"] { margin-right: 8px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>DataCanvas Web - Data Analysis Tool</h1>
+            <p>Web-based version of the DataCanvas application</p>
+        </div>
+        
+        <div class="main-grid">
+            <!-- Left Sidebar -->
+            <div class="sidebar">
+                <h3>Navigation</h3>
+                <div style="margin-top: 15px;">
+                    <div onclick="switchSection('home')" class="button" style="width: 100%; margin-bottom: 5px;">Home</div>
+                    <div onclick="switchSection('explorer')" class="button" style="width: 100%; margin-bottom: 5px;">Explorer</div>
+                    <div onclick="switchSection('charts')" class="button" style="width: 100%; margin-bottom: 5px;">Charts</div>
+                    <div onclick="switchSection('governed')" class="button" style="width: 100%; margin-bottom: 5px;">Governed Views</div>
+                </div>
+            </div>
+            
+            <!-- Main Area -->
+            <div class="main-area">
+                <!-- Data Table -->
+                <div class="data-table-container">
+                    <h3>Dataset Preview</h3>
+                    <div id="table-container">
+                        <p>No data loaded. Upload a CSV file to begin.</p>
+                    </div>
+                </div>
+                
+                <!-- Mid Action Strip -->
+                <div class="mid-strip">
+                    <div class="flex flex-wrap">
+                        <div class="flex" style="flex: 1;">
+                            <input type="file" id="csv-file" accept=".csv" class="input" style="width: auto;">
+                            <button onclick="uploadCSV()" class="button">Upload CSV</button>
+                        </div>
+                        <div class="flex">
+                            <button onclick="promoteToGoverned()" class="button secondary">→ Governed View</button>
+                            <button onclick="createArchive()" class="button secondary">→ Archive</button>
+                            <button onclick="saveSnapshot()" class="button secondary">Save Snapshot</button>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Bottom Tools -->
+                <div class="bottom-tools">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                        <!-- Column Filters -->
+                        <div>
+                            <h4>Column Filters</h4>
+                            <input type="text" id="column-search" placeholder="Search columns..." class="input" oninput="filterColumns()">
+                            <div id="column-list" class="column-list"></div>
+                            <div class="flex" style="margin-top: 10px;">
+                                <button onclick="selectAllColumns()" class="button">Select All</button>
+                                <button onclick="clearColumns()" class="button">Clear</button>
+                                <button onclick="applyColumnFilter()" class="button">Apply Filter</button>
+                            </div>
+                        </div>
+                        
+                        <!-- Commands & Charts -->
+                        <div>
+                            <h4>Commands & Visualization</h4>
+                            <input type="text" id="command-input" placeholder="Command: new_col = col1 + col2 | value > 100" class="input">
+                            <button onclick="executeCommand()" class="button">Run Command</button>
+                            <div class="flex" style="margin-top: 10px;">
+                                <button onclick="showCorrelationChart()" class="button">Correlation</button>
+                                <button onclick="showScatterChart()" class="button">Scatter</button>
+                                <button onclick="showBarChart()" class="button">Bar Chart</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Right Panel -->
+            <div class="right-panel">
+                <h3>Dataset Info</h3>
+                <div id="dataset-info">
+                    <p>No data loaded</p>
+                </div>
+                
+                <div id="chart-display" class="chart-container hidden">
+                    <!-- Charts will be displayed here -->
+                </div>
+            </div>
+        </div>
+        
+        <!-- Status Messages -->
+        <div id="status-messages"></div>
+    </div>
+
+    <script>
+        let currentColumns = [];
+        
+        // Utility functions
+        function showStatus(message, type = 'success') {
+            const statusDiv = document.getElementById('status-messages');
+            const statusEl = document.createElement('div');
+            statusEl.className = `status ${type}`;
+            statusEl.textContent = message;
+            statusDiv.appendChild(statusEl);
+            setTimeout(() => statusEl.remove(), 5000);
+        }
+        
+        // Data loading functions
+        async function uploadCSV() {
+            const fileInput = document.getElementById('csv-file');
+            if (!fileInput.files[0]) {
+                showStatus('Please select a CSV file', 'error');
+                return;
+            }
+            
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            
+            try {
+                const response = await fetch('/api/dataset/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                if (response.ok) {
+                    const result = await response.json();
+                    showStatus(result.message);
+                    refreshAll();
+                } else {
+                    const error = await response.json();
+                    showStatus(error.detail, 'error');
+                }
+            } catch (err) {
+                showStatus('Upload failed: ' + err.message, 'error');
+            }
+        }
+        
+        // Data display functions
+        async function refreshAll() {
+            await refreshDatasetInfo();
+            await refreshDataTable();
+            await refreshColumns();
+        }
+        
+        async function refreshDatasetInfo() {
+            try {
+                const response = await fetch('/api/dataset/info');
+                const info = await response.json();
+                
+                let html = `
+                    <p><strong>Rows:</strong> ${info.rows.toLocaleString()}</p>
+                    <p><strong>Columns:</strong> ${info.columns}</p>
+                    <p><strong>Numeric columns:</strong> ${info.numeric_columns}</p>
+                    <p><strong>Missing values:</strong> ${info.missing_values.toLocaleString()}</p>
+                    <p><strong>Section:</strong> ${info.current_section}</p>
+                `;
+                
+                if (Object.keys(info.dtypes).length > 0) {
+                    html += '<hr><p><strong>Column Types:</strong></p>';
+                    for (const [type, count] of Object.entries(info.dtypes)) {
+                        html += `<p>• ${type}: ${count}</p>`;
+                    }
+                }
+                
+                document.getElementById('dataset-info').innerHTML = html;
+            } catch (err) {
+                console.error('Failed to refresh dataset info:', err);
+            }
+        }
+        
+        async function refreshDataTable() {
+            try {
+                const response = await fetch('/api/dataset/data');
+                const data = await response.json();
+                
+                if (data.columns.length === 0) {
+                    document.getElementById('table-container').innerHTML = '<p>No data loaded.</p>';
+                    return;
+                }
+                
+                let html = '<table class="table"><thead><tr>';
+                data.columns.forEach(col => {
+                    html += `<th>${col}</th>`;
+                });
+                html += '</tr></thead><tbody>';
+                
+                data.data.slice(0, 100).forEach(row => {
+                    html += '<tr>';
+                    data.columns.forEach(col => {
+                        html += `<td>${row[col] || ''}</td>`;
+                    });
+                    html += '</tr>';
+                });
+                html += '</tbody></table>';
+                
+                if (data.data.length > 100) {
+                    html += `<p style="margin-top: 10px; font-style: italic;">Showing first 100 rows of ${data.data.length}</p>`;
+                }
+                
+                document.getElementById('table-container').innerHTML = html;
+            } catch (err) {
+                console.error('Failed to refresh data table:', err);
+            }
+        }
+        
+        async function refreshColumns() {
+            try {
+                const response = await fetch('/api/dataset/columns');
+                const data = await response.json();
+                currentColumns = data.columns;
+                
+                const columnList = document.getElementById('column-list');
+                if (data.columns.length === 0) {
+                    columnList.innerHTML = '<p>No columns available</p>';
+                    return;
+                }
+                
+                let html = '';
+                data.columns.forEach(col => {
+                    html += `
+                        <div class="column-item">
+                            <input type="checkbox" id="col-${col.name}" value="${col.name}">
+                            <label for="col-${col.name}">${col.name} (${col.type})</label>
+                        </div>
+                    `;
+                });
+                columnList.innerHTML = html;
+            } catch (err) {
+                console.error('Failed to refresh columns:', err);
+            }
+        }
+        
+        // Column filtering functions
+        function filterColumns() {
+            const searchTerm = document.getElementById('column-search').value.toLowerCase();
+            const columnItems = document.querySelectorAll('.column-item');
+            
+            columnItems.forEach(item => {
+                const label = item.querySelector('label').textContent.toLowerCase();
+                item.style.display = label.includes(searchTerm) ? 'block' : 'none';
+            });
+        }
+        
+        function selectAllColumns() {
+            document.querySelectorAll('#column-list input[type="checkbox"]').forEach(cb => {
+                if (cb.parentElement.style.display !== 'none') {
+                    cb.checked = true;
+                }
+            });
+        }
+        
+        function clearColumns() {
+            document.querySelectorAll('#column-list input[type="checkbox"]').forEach(cb => {
+                cb.checked = false;
+            });
+        }
+        
+        async function applyColumnFilter() {
+            const selectedColumns = [];
+            document.querySelectorAll('#column-list input[type="checkbox"]:checked').forEach(cb => {
+                selectedColumns.push(cb.value);
+            });
+            
+            if (selectedColumns.length === 0) {
+                showStatus('No columns selected', 'error');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/dataset/filter/columns', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        columns: selectedColumns,
+                        show_only: false
+                    })
+                });
+                
+                if (response.ok) {
+                    const result = await response.json();
+                    showStatus(result.message);
+                    refreshAll();
+                } else {
+                    const error = await response.json();
+                    showStatus(error.detail, 'error');
+                }
+            } catch (err) {
+                showStatus('Filter failed: ' + err.message, 'error');
+            }
+        }
+        
+        // Command execution
+        async function executeCommand() {
+            const command = document.getElementById('command-input').value.trim();
+            if (!command) {
+                showStatus('Enter a command', 'error');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/dataset/command', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ command })
+                });
+                
+                if (response.ok) {
+                    const result = await response.json();
+                    showStatus(result.message);
+                    refreshAll();
+                    document.getElementById('command-input').value = '';
+                } else {
+                    const error = await response.json();
+                    showStatus(error.detail, 'error');
+                }
+            } catch (err) {
+                showStatus('Command failed: ' + err.message, 'error');
+            }
+        }
+        
+        // Chart functions
+        async function showCorrelationChart() {
+            try {
+                const response = await fetch('/api/charts/correlation');
+                if (response.ok) {
+                    const result = await response.json();
+                    displayChart(result.chart, 'Correlation Heatmap');
+                } else {
+                    const error = await response.json();
+                    showStatus(error.detail, 'error');
+                }
+            } catch (err) {
+                showStatus('Chart generation failed: ' + err.message, 'error');
+            }
+        }
+        
+        async function showScatterChart() {
+            const numericCols = currentColumns.filter(col => 
+                col.type.includes('int') || col.type.includes('float')
+            );
+            
+            if (numericCols.length < 2) {
+                showStatus('Need at least 2 numeric columns for scatter plot', 'error');
+                return;
+            }
+            
+            const xCol = numericCols[0].name;
+            const yCol = numericCols[1].name;
+            
+            try {
+                const response = await fetch(`/api/charts/scatter?x_col=${xCol}&y_col=${yCol}`);
+                if (response.ok) {
+                    const result = await response.json();
+                    displayChart(result.chart, `Scatter: ${xCol} vs ${yCol}`);
+                } else {
+                    const error = await response.json();
+                    showStatus(error.detail, 'error');
+                }
+            } catch (err) {
+                showStatus('Chart generation failed: ' + err.message, 'error');
+            }
+        }
+        
+        async function showBarChart() {
+            const numericCols = currentColumns.filter(col => 
+                col.type.includes('int') || col.type.includes('float')
+            );
+            const otherCols = currentColumns.filter(col => 
+                !col.type.includes('int') && !col.type.includes('float')
+            );
+            
+            if (numericCols.length === 0) {
+                showStatus('Need at least 1 numeric column for bar chart', 'error');
+                return;
+            }
+            
+            const valueCol = numericCols[0].name;
+            const labelCol = otherCols.length > 0 ? otherCols[0].name : numericCols[0].name;
+            
+            try {
+                const response = await fetch(`/api/charts/bar?label_col=${labelCol}&value_col=${valueCol}&top_n=20`);
+                if (response.ok) {
+                    const result = await response.json();
+                    displayChart(result.chart, `Top 20 by ${valueCol}`);
+                } else {
+                    const error = await response.json();
+                    showStatus(error.detail, 'error');
+                }
+            } catch (err) {
+                showStatus('Chart generation failed: ' + err.message, 'error');
+            }
+        }
+        
+        function displayChart(chartB64, title) {
+            const chartDisplay = document.getElementById('chart-display');
+            chartDisplay.innerHTML = `
+                <h4>${title}</h4>
+                <img src="data:image/png;base64,${chartB64}" alt="${title}">
+            `;
+            chartDisplay.classList.remove('hidden');
+        }
+        
+        // Promotion functions
+        async function promoteToGoverned() {
+            const purpose = prompt('Enter purpose statement (at least 10 characters):');
+            if (!purpose || purpose.trim().length < 10) {
+                showStatus('Purpose must be at least 10 characters', 'error');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/api/dataset/promote/governed', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ purpose: purpose.trim() })
+                });
+                
+                if (response.ok) {
+                    const result = await response.json();
+                    showStatus(result.message);
+                } else {
+                    const error = await response.json();
+                    showStatus(error.detail, 'error');
+                }
+            } catch (err) {
+                showStatus('Promotion failed: ' + err.message, 'error');
+            }
+        }
+        
+        async function createArchive() {
+            if (!confirm('Create an archive of all governed views?')) return;
+            
+            try {
+                const response = await fetch('/api/archive/create', { method: 'POST' });
+                
+                if (response.ok) {
+                    const result = await response.json();
+                    showStatus(result.message);
+                } else {
+                    const error = await response.json();
+                    showStatus(error.detail, 'error');
+                }
+            } catch (err) {
+                showStatus('Archive creation failed: ' + err.message, 'error');
+            }
+        }
+        
+        async function saveSnapshot() {
+            const label = prompt('Enter snapshot label:');
+            if (!label || !label.trim()) {
+                showStatus('Label is required', 'error');
+                return;
+            }
+            
+            try {
+                const response = await fetch(`/api/dataset/snapshot?label=${encodeURIComponent(label.trim())}`);
+                
+                if (response.ok) {
+                    const result = await response.json();
+                    showStatus(result.message);
+                } else {
+                    const error = await response.json();
+                    showStatus(error.detail, 'error');
+                }
+            } catch (err) {
+                showStatus('Snapshot failed: ' + err.message, 'error');
+            }
+        }
+        
+        // Navigation
+        function switchSection(section) {
+            showStatus(`Switched to ${section} section`);
+            // Here you could implement actual section switching
+        }
+        
+        // Event listeners
+        document.getElementById('command-input').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                executeCommand();
+            }
+        });
+        
+        // Initialize
+        window.onload = function() {
+            refreshAll();
+        };
+
+        // 1. Folder upload handling
+        async function uploadFolder() {
+            const fileInput = document.createElement('input');
+            fileInput.type = 'file';
+            fileInput.multiple = true;
+            fileInput.accept = '.csv';
+            fileInput.click();
+            
+            fileInput.onchange = async function() {
+                if (fileInput.files.length === 0) return;
+                
+                const formData = new FormData();
+                Array.from(fileInput.files).forEach(file => {
+                    formData.append('files', file);
+                });
+                
+                try {
+                    const response = await fetch('/api/dataset/upload/folder', {
+                        method: 'POST',
+                        body: formData
+                    });
+                    
+                    if (response.ok) {
+                        const result = await response.json();
+                        showStatus(result.message);
+                        refreshAll();
+                    }
+                } catch (err) {
+                    showStatus('Folder upload failed: ' + err.message, 'error');
+                }
+            };
+        }
+
+        // 2. Advanced row filtering UI
+        function showAdvancedRowFilter() {
+            const modal = document.createElement('div');
+            modal.innerHTML = `
+                <div style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000;">
+                    <div style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: white; padding: 20px; border-radius: 8px;">
+                        <h3>Advanced Row Filtering</h3>
+                        <label>Start Row: <input type="number" id="modal-start-row" value="1" min="1"></label><br>
+                        <label>End Row: <input type="number" id="modal-end-row" value="1000" min="1"></label><br>
+                        <label>Top N Column: <select id="modal-topn-col"></select></label><br>
+                        <label>Top N Count: <input type="number" id="modal-topn-count" value="100" min="1"></label><br>
+                        <button onclick="applyAdvancedRowFilter()">Apply</button>
+                        <button onclick="closeModal()">Cancel</button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            
+            // Populate TopN column dropdown
+            const select = document.getElementById('modal-topn-col');
+            currentColumns.filter(col => col.type.includes('int') || col.type.includes('float'))
+                        .forEach(col => {
+                            const option = document.createElement('option');
+                            option.value = col.name;
+                            option.textContent = col.name;
+                            select.appendChild(option);
+                        });
+        }
+
+        // 3. Command autocomplete
+        function setupCommandAutocomplete() {
+            const commandInput = document.getElementById('command-input');
+            
+            commandInput.addEventListener('input', async function() {
+                const partial = this.value;
+                if (partial.length < 2) return;
+                
+                try {
+                    const response = await fetch(`/api/commands/suggestions?partial_command=${encodeURIComponent(partial)}`);
+                    const data = await response.json();
+                    
+                    // Create/update autocomplete dropdown
+                    showAutocompleteSuggestions(data.suggestions, this);
+                } catch (err) {
+                    console.error('Autocomplete failed:', err);
+                }
+            });
+        }
+    </script>
+</body>
+</html>
