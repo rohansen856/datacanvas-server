@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 DataCanvas FastAPI Server
-Pure web-based version of the DataCanvas data analysis application.
-Converted from the original PySide6 desktop app.
+Pure web-based version of the DataCanvas data analysis application with MySQL support.
+Supports both CSV file operations and MySQL database integration.
 """
 
 import os
@@ -20,17 +20,28 @@ from typing import List, Dict, Any, Optional, Union
 import pandas as pd
 import numpy as np
 import uvicorn
-from fastapi import FastAPI, HTTPException, File, UploadFile, Query, Request
+from fastapi import FastAPI, HTTPException, File, UploadFile, Query, Request, Depends
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
+from dotenv import load_dotenv
 
 # Visualization libraries
 import matplotlib
 matplotlib.use('Agg')  # Non-interactive backend for web
 import matplotlib.pyplot as plt
 import seaborn as sns
+
+# Database imports
+from database import (
+    db_manager, dataset_crud, DatabaseManager, DatasetCRUD,
+    Dataset, GovernedView, DataOperation, ProjectSnapshot
+)
+
+# Load environment variables
+load_dotenv()
 
 # Suppress pandas warnings
 warnings.filterwarnings("ignore", category=pd.errors.DtypeWarning)
@@ -40,13 +51,26 @@ for directory in ["governed_views", "archives", "projects", "uploads", "static"]
     os.makedirs(directory, exist_ok=True)
 
 # ======================================================================================
-# Global Data Manager
+# Enhanced Data Manager with MySQL Support
 # ======================================================================================
 class DataManager:
     def __init__(self):
         self._df = pd.DataFrame()
         self._current_section = "Home"
         self._lineage = {"source": "", "notes": ""}
+        self._current_dataset_id = None
+        self._data_source = "memory"  # "memory" or "mysql"
+        self._mysql_available = False
+        
+        # Test MySQL connection
+        try:
+            self._mysql_available = db_manager.test_connection()
+            if self._mysql_available:
+                db_manager.init_db()
+                print("✅ MySQL connection established")
+        except Exception as e:
+            print(f"⚠️ MySQL not available: {e}")
+            print("📝 Fallback to CSV-only mode")
 
     @property
     def df(self) -> pd.DataFrame:
@@ -94,8 +118,64 @@ class DataManager:
             "missing_values": int(numeric_df.isna().sum().sum()) if not numeric_df.empty else 0,
             "dtypes": dtypes_counts,
             "current_section": self._current_section,
+            "data_source": self._data_source,
+            "mysql_available": self._mysql_available,
+            "current_dataset_id": self._current_dataset_id,
             "message": f"Data loaded successfully. You are in: {self._current_section}"
         }
+    
+    # MySQL-specific methods
+    def is_mysql_available(self) -> bool:
+        """Check if MySQL is available."""
+        return self._mysql_available
+    
+    def set_mysql_mode(self, dataset_id: int):
+        """Switch to MySQL mode with specific dataset."""
+        self._data_source = "mysql"
+        self._current_dataset_id = dataset_id
+    
+    def set_memory_mode(self):
+        """Switch to memory/CSV mode."""
+        self._data_source = "memory"
+        self._current_dataset_id = None
+    
+    def load_from_mysql(self, dataset_id: int, db: Session, limit: Optional[int] = None) -> bool:
+        """Load data from MySQL dataset."""
+        if not self._mysql_available:
+            return False
+        
+        try:
+            df = dataset_crud.get_dataset_data(db, dataset_id, limit)
+            if not df.empty:
+                self._df = df
+                self._current_dataset_id = dataset_id
+                self._data_source = "mysql"
+                return True
+        except Exception as e:
+            print(f"Error loading from MySQL: {e}")
+        return False
+    
+    def save_to_mysql(self, db: Session, name: str, description: str = "") -> Optional[int]:
+        """Save current DataFrame to MySQL as new dataset."""
+        if not self._mysql_available or self._df.empty:
+            return None
+        
+        try:
+            dataset = dataset_crud.create_dataset(
+                db=db,
+                name=name,
+                df=self._df,
+                description=description,
+                source_type="manual",
+                source_info=self._lineage
+            )
+            if dataset:
+                self._current_dataset_id = dataset.id
+                self._data_source = "mysql"
+                return dataset.id
+        except Exception as e:
+            print(f"Error saving to MySQL: {e}")
+        return None
 
 # Global data manager instance
 data_manager = DataManager()
@@ -361,13 +441,60 @@ class ChartResponse(BaseModel):
     chart: str
     message: str
 
+# MySQL-specific models
+class DatasetCreateRequest(BaseModel):
+    name: str
+    description: Optional[str] = ""
+
+class DatasetUpdateRequest(BaseModel):
+    description: Optional[str] = None
+
+class DatasetListResponse(BaseModel):
+    id: int
+    name: str
+    description: str
+    rows: int
+    columns: int
+    numeric_columns: int
+    missing_values: int
+    source_type: str
+    created_at: datetime
+    updated_at: datetime
+
+class DatasetDetailResponse(BaseModel):
+    id: int
+    name: str
+    description: str
+    table_name: str
+    rows: int
+    columns: int
+    numeric_columns: int
+    missing_values: int
+    dtypes_info: Dict[str, Any]
+    source_type: str
+    source_info: Dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+    is_active: bool
+
+# ======================================================================================
+# Database Dependency
+# ======================================================================================
+def get_db() -> Session:
+    """Dependency to get database session."""
+    db = db_manager.SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
 # ======================================================================================
 # FastAPI Application
 # ======================================================================================
 app = FastAPI(
     title="DataCanvas Web Server",
-    description="Web-based data analysis application converted from PySide6 desktop app",
-    version="1.0.0"
+    description="Web-based data analysis application with MySQL support",
+    version="2.0.0"
 )
 
 # Mount static files
@@ -679,6 +806,246 @@ async def get_command_suggestions(partial_command: str = Query("", min_length=0)
     return {"suggestions": suggestions[:20]}  # Limit to 20 suggestions
 
 # ======================================================================================
+# MySQL Database API Endpoints
+# ======================================================================================
+
+@app.get("/api/mysql/status")
+async def get_mysql_status():
+    """Get MySQL connection status"""
+    return {
+        "mysql_available": data_manager.is_mysql_available(),
+        "current_data_source": data_manager._data_source,
+        "current_dataset_id": data_manager._current_dataset_id
+    }
+
+@app.get("/api/mysql/datasets", response_model=List[DatasetListResponse])
+async def list_datasets(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
+    """List all datasets in MySQL"""
+    if not data_manager.is_mysql_available():
+        raise HTTPException(status_code=503, detail="MySQL not available")
+    
+    try:
+        datasets = dataset_crud.list_datasets(db, skip=skip, limit=limit)
+        return [
+            DatasetListResponse(
+                id=ds.id,
+                name=ds.name,
+                description=ds.description or "",
+                rows=ds.rows,
+                columns=ds.columns,
+                numeric_columns=ds.numeric_columns,
+                missing_values=ds.missing_values,
+                source_type=ds.source_type,
+                created_at=ds.created_at,
+                updated_at=ds.updated_at
+            )
+            for ds in datasets
+        ]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to list datasets: {str(e)}")
+
+@app.get("/api/mysql/datasets/{dataset_id}", response_model=DatasetDetailResponse)
+async def get_dataset(dataset_id: int, db: Session = Depends(get_db)):
+    """Get dataset details by ID"""
+    if not data_manager.is_mysql_available():
+        raise HTTPException(status_code=503, detail="MySQL not available")
+    
+    try:
+        dataset = dataset_crud.get_dataset(db, dataset_id)
+        if not dataset:
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        
+        return DatasetDetailResponse(
+            id=dataset.id,
+            name=dataset.name,
+            description=dataset.description or "",
+            table_name=dataset.table_name,
+            rows=dataset.rows,
+            columns=dataset.columns,
+            numeric_columns=dataset.numeric_columns,
+            missing_values=dataset.missing_values,
+            dtypes_info=dataset.dtypes_info or {},
+            source_type=dataset.source_type,
+            source_info=dataset.source_info or {},
+            created_at=dataset.created_at,
+            updated_at=dataset.updated_at,
+            is_active=dataset.is_active
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get dataset: {str(e)}")
+
+@app.post("/api/mysql/datasets", response_model=DatasetDetailResponse)
+async def create_dataset(request: DatasetCreateRequest, db: Session = Depends(get_db)):
+    """Create new dataset from current data in memory"""
+    if not data_manager.is_mysql_available():
+        raise HTTPException(status_code=503, detail="MySQL not available")
+    
+    if data_manager.df.empty:
+        raise HTTPException(status_code=400, detail="No data in memory to save")
+    
+    try:
+        # Check if dataset name already exists
+        existing = dataset_crud.get_dataset_by_name(db, request.name)
+        if existing:
+            raise HTTPException(status_code=400, detail="Dataset name already exists")
+        
+        dataset = dataset_crud.create_dataset(
+            db=db,
+            name=request.name,
+            df=data_manager.df,
+            description=request.description,
+            source_type="manual",
+            source_info=data_manager.get_lineage()
+        )
+        
+        if not dataset:
+            raise HTTPException(status_code=500, detail="Failed to create dataset")
+        
+        # Update data manager to use MySQL mode
+        data_manager.set_mysql_mode(dataset.id)
+        
+        return DatasetDetailResponse(
+            id=dataset.id,
+            name=dataset.name,
+            description=dataset.description or "",
+            table_name=dataset.table_name,
+            rows=dataset.rows,
+            columns=dataset.columns,
+            numeric_columns=dataset.numeric_columns,
+            missing_values=dataset.missing_values,
+            dtypes_info=dataset.dtypes_info or {},
+            source_type=dataset.source_type,
+            source_info=dataset.source_info or {},
+            created_at=dataset.created_at,
+            updated_at=dataset.updated_at,
+            is_active=dataset.is_active
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to create dataset: {str(e)}")
+
+@app.put("/api/mysql/datasets/{dataset_id}", response_model=DatasetDetailResponse)
+async def update_dataset(dataset_id: int, request: DatasetUpdateRequest, db: Session = Depends(get_db)):
+    """Update dataset metadata"""
+    if not data_manager.is_mysql_available():
+        raise HTTPException(status_code=503, detail="MySQL not available")
+    
+    try:
+        dataset = dataset_crud.update_dataset(
+            db=db,
+            dataset_id=dataset_id,
+            description=request.description
+        )
+        
+        if not dataset:
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        
+        return DatasetDetailResponse(
+            id=dataset.id,
+            name=dataset.name,
+            description=dataset.description or "",
+            table_name=dataset.table_name,
+            rows=dataset.rows,
+            columns=dataset.columns,
+            numeric_columns=dataset.numeric_columns,
+            missing_values=dataset.missing_values,
+            dtypes_info=dataset.dtypes_info or {},
+            source_type=dataset.source_type,
+            source_info=dataset.source_info or {},
+            created_at=dataset.created_at,
+            updated_at=dataset.updated_at,
+            is_active=dataset.is_active
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to update dataset: {str(e)}")
+
+@app.delete("/api/mysql/datasets/{dataset_id}")
+async def delete_dataset(dataset_id: int, db: Session = Depends(get_db)):
+    """Delete dataset (soft delete)"""
+    if not data_manager.is_mysql_available():
+        raise HTTPException(status_code=503, detail="MySQL not available")
+    
+    try:
+        success = dataset_crud.delete_dataset(db, dataset_id)
+        if not success:
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        
+        # If this was the current dataset, switch to memory mode
+        if data_manager._current_dataset_id == dataset_id:
+            data_manager.set_memory_mode()
+        
+        return {"message": "Dataset deleted successfully"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to delete dataset: {str(e)}")
+
+@app.post("/api/mysql/datasets/{dataset_id}/load")
+async def load_dataset(dataset_id: int, limit: Optional[int] = Query(None), db: Session = Depends(get_db)):
+    """Load dataset from MySQL into memory for analysis"""
+    if not data_manager.is_mysql_available():
+        raise HTTPException(status_code=503, detail="MySQL not available")
+    
+    try:
+        success = data_manager.load_from_mysql(dataset_id, db, limit)
+        if not success:
+            raise HTTPException(status_code=404, detail="Dataset not found or failed to load")
+        
+        return {"message": f"Dataset {dataset_id} loaded into memory successfully"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to load dataset: {str(e)}")
+
+@app.get("/api/mysql/datasets/{dataset_id}/data", response_model=DataResponse)
+async def get_dataset_data(dataset_id: int, limit: Optional[int] = Query(1000), db: Session = Depends(get_db)):
+    """Get data from MySQL dataset"""
+    if not data_manager.is_mysql_available():
+        raise HTTPException(status_code=503, detail="MySQL not available")
+    
+    try:
+        df = dataset_crud.get_dataset_data(db, dataset_id, limit)
+        if df.empty:
+            return DataResponse(columns=[], data=[])
+        
+        return DataResponse(
+            columns=df.columns.tolist(),
+            data=df.to_dict('records')
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get dataset data: {str(e)}")
+
+@app.post("/api/mysql/datasets/{dataset_id}/update-data")
+async def update_dataset_data(dataset_id: int, db: Session = Depends(get_db)):
+    """Update MySQL dataset with current memory data"""
+    if not data_manager.is_mysql_available():
+        raise HTTPException(status_code=503, detail="MySQL not available")
+    
+    if data_manager.df.empty:
+        raise HTTPException(status_code=400, detail="No data in memory to update")
+    
+    try:
+        dataset = dataset_crud.update_dataset(
+            db=db,
+            dataset_id=dataset_id,
+            df=data_manager.df
+        )
+        
+        if not dataset:
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        
+        return {"message": f"Dataset {dataset_id} updated with current data"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to update dataset data: {str(e)}")
+
+# ======================================================================================
 # Main entry point
 # ======================================================================================
 if __name__ == "__main__":
@@ -693,11 +1060,24 @@ if __name__ == "__main__":
     args = parser.parse_args()
     
     print("=" * 80)
-    print("DataCanvas Web Server")
+    print("DataCanvas Web Server with MySQL Support")
     print("=" * 80)
     print(f"Server starting on http://{args.host}:{args.port}")
     print("Access the web interface at http://localhost:8000")
     print("API documentation available at http://localhost:8000/docs")
+    print("")
+    if data_manager.is_mysql_available():
+        print("✅ MySQL: Connected and ready")
+        print("🗃️  Database features available:")
+        print("   - Dataset storage and management")
+        print("   - Data persistence across sessions")
+        print("   - Advanced data operations")
+    else:
+        print("⚠️  MySQL: Not available (running in CSV-only mode)")
+        print("📝 CSV features available:")
+        print("   - File-based data processing")
+        print("   - In-memory analysis")
+        print("   - Session-based operations")
     print("=" * 80)
     
     uvicorn.run(
