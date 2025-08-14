@@ -1,6 +1,6 @@
 # DataCanvas FastAPI Server
 
-A pure web-based data analysis application converted from the original PySide6 desktop application. This FastAPI server provides end-to-end data processing, visualization, and governance capabilities through a comprehensive REST API and modern web interface.
+A comprehensive web-based data analysis application with **MySQL database integration**. This FastAPI server provides end-to-end data processing, visualization, and governance capabilities through a REST API and modern web interface, supporting both CSV file analysis and persistent MySQL database storage.
 
 ## Table of Contents
 
@@ -20,11 +20,14 @@ A pure web-based data analysis application converted from the original PySide6 d
 DataCanvas is a comprehensive data analysis platform that allows users to:
 
 - Upload and process CSV files
+- **Store datasets persistently in MySQL database**
+- **Switch seamlessly between CSV and database modes**
 - Apply complex data transformations and filters
 - Generate interactive visualizations
 - Create governed data views with lineage tracking
 - Archive data projects
 - Manage data snapshots
+- **Maintain data across sessions with MySQL persistence**
 
 The FastAPI server version removes all PySide6 dependencies and provides a pure web-based experience while maintaining full functionality from the original desktop application.
 
@@ -32,6 +35,9 @@ The FastAPI server version removes all PySide6 dependencies and provides a pure 
 
 ### Core Data Operations
 - ✅ **CSV Upload**: Single file and multi-file folder upload with automatic type inference
+- ✅ **MySQL Integration**: Full database persistence with SQLAlchemy ORM
+- ✅ **Hybrid Data Sources**: Seamless switching between CSV and database modes
+- ✅ **Dataset Management**: Create, read, update, delete datasets in MySQL
 - ✅ **Data Filtering**: Column selection and row filtering with advanced expressions
 - ✅ **Formula Engine**: Pandas eval() expressions with enhancements
 - ✅ **Data Preview**: Display first 1000 rows with responsive table interface
@@ -55,6 +61,9 @@ The FastAPI server version removes all PySide6 dependencies and provides a pure 
 - ✅ **Multi-file Merge**: Outer join concatenation of multiple CSV files
 - ✅ **Command Suggestions**: Autocomplete for column names and functions
 - ✅ **Health Monitoring**: Built-in health check endpoint
+- ✅ **Data Lineage**: Track transformation history in database
+- ✅ **Dynamic Schema**: Automatic table creation for varied CSV structures
+- ✅ **Session Persistence**: Data survives server restarts with MySQL
 
 ## Installation
 
@@ -73,12 +82,31 @@ Required packages:
 - seaborn
 - jinja2
 - python-multipart
+- **sqlalchemy** (MySQL ORM)
+- **pymysql** (MySQL connector)
+- **python-dotenv** (Environment configuration)
 
 ### Setup
 
 1. Clone or download the project files
 2. Install dependencies: `pip install -r requirements.txt`
-3. Ensure required directories exist (automatically created on startup):
+3. **Configure MySQL Database**:
+   ```bash
+   # Start MySQL server (ensure it's running)
+   sudo systemctl start mysql
+   
+   # Create database (use your MySQL credentials)
+   mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS hmai;"
+   ```
+4. **Configure Environment** (`.env` file):
+   ```env
+   MYSQL_HOST=localhost
+   MYSQL_USER=root
+   MYSQL_PASSWORD=root
+   MYSQL_DATABASE=hmai
+   MYSQL_PORT=3306
+   ```
+5. Ensure required directories exist (automatically created on startup):
    - `governed_views/` - Exported datasets with lineage
    - `archives/` - ZIP archives of governed views
    - `projects/` - Snapshot CSV files
@@ -220,6 +248,81 @@ POST /api/archive/create
 GET /api/dataset/snapshot?label=experiment_results
 ```
 
+### MySQL Database Operations
+
+#### Get MySQL Status
+```http
+GET /api/mysql/status
+```
+
+Response:
+```json
+{
+  "mysql_available": true,
+  "current_data_source": "memory",
+  "current_dataset_id": null
+}
+```
+
+#### List MySQL Datasets
+```http
+GET /api/mysql/datasets
+```
+
+Response:
+```json
+[
+  {
+    "id": 1,
+    "name": "sales_data",
+    "description": "Monthly sales analysis",
+    "rows": 1500,
+    "columns": 8,
+    "numeric_columns": 5,
+    "missing_values": 23,
+    "source_type": "upload",
+    "created_at": "2025-08-25T10:00:00",
+    "updated_at": "2025-08-25T10:00:00"
+  }
+]
+```
+
+#### Create Dataset from Memory
+```http
+POST /api/mysql/datasets
+Content-Type: application/json
+
+{
+  "name": "processed_sales",
+  "description": "Sales data with calculated metrics"
+}
+```
+
+#### Load Dataset to Memory
+```http
+POST /api/mysql/datasets/1/load
+```
+
+#### Get Dataset Data
+```http
+GET /api/mysql/datasets/1/data?limit=1000
+```
+
+#### Update Dataset
+```http
+PUT /api/mysql/datasets/1
+Content-Type: application/json
+
+{
+  "description": "Updated description"
+}
+```
+
+#### Delete Dataset
+```http
+DELETE /api/mysql/datasets/1
+```
+
 ### Utility Endpoints
 
 #### Health Check
@@ -313,9 +416,18 @@ When uploading multiple CSV files:
 
 #### DataManager Class
 - Centralized data state management
+- **MySQL/CSV hybrid mode switching**
+- **Database-aware data loading and persistence**
 - Thread-safe operations
 - Automatic summary generation
 - Lineage tracking integration
+
+#### Database Layer (database.py)
+- **SQLAlchemy ORM models**: Dataset, GovernedView, DataOperation, ProjectSnapshot
+- **DatabaseManager**: Connection handling, table operations
+- **DatasetCRUD**: Full CRUD operations for datasets
+- **Dynamic table creation**: Automatic schema generation for CSV data
+- **Connection pooling**: Production-ready database connections
 
 #### Helper Functions
 - `apply_command()`: Formula processing engine
@@ -325,6 +437,7 @@ When uploading multiple CSV files:
 
 #### API Structure
 - RESTful endpoints with proper HTTP status codes
+- **30+ endpoints including MySQL-specific routes**
 - Pydantic models for request/response validation
 - Comprehensive error handling
 - CORS support for web interface
@@ -332,6 +445,8 @@ When uploading multiple CSV files:
 ### File Structure
 ```
 ├── main.py                 # FastAPI server application
+├── database.py            # MySQL integration and ORM models
+├── .env                   # MySQL configuration
 ├── templates/
 │   └── index.html         # Web interface template
 ├── static/                # Static assets (CSS, JS, images)
@@ -354,43 +469,67 @@ When uploading multiple CSV files:
 - NumPy: Numerical computing
 - Python-multipart: File upload handling
 
+**Database Integration:**
+- SQLAlchemy: ORM and database toolkit
+- PyMySQL: MySQL database connector
+- Python-dotenv: Environment variable management
+
 **Visualization:**
 - Matplotlib: Chart generation (Agg backend)
 - Seaborn: Statistical plotting
 
 ## Testing
 
-The server has been thoroughly tested with the provided demo.csv file (1000 rows, 38 columns):
+The server has been thoroughly tested with both CSV and MySQL functionality:
 
 ### Tested Functionality ✅
+**CSV Operations:**
 - CSV upload and type inference
-- Dataset information retrieval
+- Multi-file upload and concatenation
 - Data filtering and command execution
 - Correlation chart generation
 - Governed view creation with lineage
-- Web interface rendering
+
+**MySQL Integration:**
+- Database connection and table creation
+- Dataset CRUD operations (Create, Read, Update, Delete)
+- CSV to MySQL data persistence
+- Memory to database data transfers
+- Dynamic table generation for varied schemas
+- Hybrid mode switching (CSV ↔ MySQL)
+
+**Web Interface:**
+- API endpoint functionality
 - Health check endpoint
+- Interactive web interface
 - API documentation generation
 
 ### Test Results
 ```bash
-# Server startup
-✅ Server starts on http://0.0.0.0:8001
+# Server startup with MySQL
+✅ Server starts on http://0.0.0.0:8000
+✅ MySQL connection established
+✅ Database tables created successfully
 
-# Health check
-✅ GET /api/health → {"status":"healthy","version":"1.0.0"}
+# MySQL Status
+✅ GET /api/mysql/status → {"mysql_available":true,"current_data_source":"memory"}
 
-# Dataset upload
-✅ POST /api/dataset/upload → "Successfully loaded demo.csv with 1000 rows and 38 columns"
+# Dataset Management
+✅ POST /api/dataset/upload → "Successfully loaded test_data.csv with 5 rows and 5 columns"
+✅ POST /api/mysql/datasets → Dataset saved to MySQL with ID 1
+✅ GET /api/mysql/datasets → List of all MySQL datasets
+✅ POST /api/mysql/datasets/1/load → "Dataset loaded into memory successfully"
+✅ GET /api/mysql/datasets/1/data → JSON data from MySQL
 
-# Dataset info
-✅ GET /api/dataset/info → {"rows":1000,"columns":38,"numeric_columns":29,...}
+# Data Transformations
+✅ POST /api/dataset/command → "Derived column: salary_bonus"
+✅ POST /api/mysql/datasets → Transformed data saved as new dataset
 
 # Chart generation
 ✅ GET /api/charts/correlation → Base64 encoded PNG chart
 
-# Governed view creation
-✅ POST /api/dataset/promote/governed → "Governed view created: governed_views/view_20250825_164234"
+# Health check
+✅ GET /api/health → {"status":"healthy","version":"1.0.0"}
 
 # Web interface
 ✅ GET / → Full HTML page with interactive interface
@@ -412,9 +551,10 @@ The server has been thoroughly tested with the provided demo.csv file (1000 rows
 
 ### Not Implemented (As per original scope)
 - **Real-time Collaboration**: Single-user sessions
-- **Database Persistence**: File-based storage only
 - **User Authentication**: Open access (add reverse proxy if needed)
 - **Advanced Visualizations**: Focuses on core chart types from original app
+- **Data Versioning**: Simple timestamp-based dataset management
+- **Advanced SQL Queries**: Uses pandas for complex operations
 
 ## Deployment Considerations
 
@@ -432,25 +572,37 @@ uvicorn main:app --host 0.0.0.0 --port 8000 --workers 4
 
 ### Environment Variables
 ```bash
-# Optional: Set via environment
+# Application settings
 export HOST=0.0.0.0
 export PORT=8000
 export LOG_LEVEL=info
+
+# MySQL Configuration (or use .env file)
+export MYSQL_HOST=localhost
+export MYSQL_USER=root
+export MYSQL_PASSWORD=your_password
+export MYSQL_DATABASE=hmai
+export MYSQL_PORT=3306
 ```
 
 ### Security Considerations
+- **Secure MySQL credentials** in production (use .env file, not command line)
 - Add authentication middleware if needed
 - Configure reverse proxy (nginx/Apache) for production
 - Set up HTTPS termination
+- **Configure MySQL firewall rules** for network security
 - Consider file upload size limits
 - Implement rate limiting if required
+- **Regular database backups** for data protection
 
 ## Support
 
 For issues or questions:
 1. Check the API documentation at `/docs`
 2. Verify server logs for error details
-3. Ensure all dependencies are installed correctly
-4. Test with the provided demo.csv file first
+3. **Test MySQL connection**: `GET /api/mysql/status`
+4. Ensure all dependencies are installed correctly
+5. **Verify .env configuration** for database settings
+6. Test with basic CSV upload first, then try MySQL operations
 
-The application successfully converts all desktop functionality to a web-based platform while maintaining full compatibility with the original data processing capabilities.
+The application successfully provides both CSV file analysis and persistent MySQL database storage, combining the flexibility of file-based processing with the power of enterprise database management.
