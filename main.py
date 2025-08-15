@@ -480,7 +480,9 @@ class DatasetDetailResponse(BaseModel):
 # ======================================================================================
 # Database Dependency
 # ======================================================================================
-def get_db() -> Session:
+from typing import Generator
+
+def get_db() -> Generator[Session, None, None]:
     """Dependency to get database session."""
     db = db_manager.SessionLocal()
     try:
