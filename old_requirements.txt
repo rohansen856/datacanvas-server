@@ -1,0 +1,26 @@
+# Core Data Processing
+pandas
+numpy
+matplotlib
+seaborn
+plotly
+
+# Web Framework
+fastapi
+uvicorn[standard]
+jinja2
+python-multipart
+
+# Database Support
+sqlalchemy
+pymysql
+alembic
+
+# Environment Management
+python-dotenv
+
+# Data Validation
+pydantic[email]
+
+# Optional: Desktop GUI (can be removed for production)
+PySide6

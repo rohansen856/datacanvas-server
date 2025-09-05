@@ -1,0 +1,32 @@
+SMFRSDTE: Date (in the form of 0cyydddF) when the record was moved to the SMF buffer.
+SMFRSTME: Time since midnight (in hundredths of a second) when the record was moved to the SMF buffer.
+SMFRSSID: System identification.
+SMFRSIDT: Interval start date (in the same format as SMFRSDTE: 0cyydddF).
+SMFRSITM: Interval start time (time since midnight, in hundredths of a second).
+SMFRSETM: Time from when the record was output in the previous interval (in hundredths of a second).
+SMFRSINT: Value of INTVAL used in the interval.
+SMFRSSYN: Value of SYNCVAL used in the interval.
+SMFRSMDL: Storage system model identifier.
+SMFRSMIC: Storage system microcode version.
+SMFRSSSI: Subsystem identification.
+SMFRSSN: Storage system serial number.
+RRS5POID: Internal port ID. Port ID of the storage system.
+RRS5APID: Adapter ID. Channel adapter ID of the storage system (SAID).
+RRS5WWN: WWN. Internal World Wide Name of the port of the storage system.
+RRS5LTYP: Attribute specified for the port. ■ 0: MF Target
+RRS5LADR: Link address.
+RRS5ERCS: Number of times SSCH occurs during read I/O operations in command mode.#
+RRS5EWCS: Number of times SSCH occurs during write I/O operations in command mode.#
+RRS5ERTS: Number of times SSCH occurs during read I/O operations in transport mode.#
+RRS5EWTS: Number of times SSCH occurs during write I/O operations in transport mode.#
+RRS5ERCB: Number of bytes (in units of 128 KB) used by read I/O operations in command mode.#
+RRS5EWCB: Number of bytes (in units of 128 KB) used by write I/O operations in command mode.#
+RRS5ERTB: Number of bytes (in units of 128 KB) used by read I/O operations in transport mode.#
+RRS5EWTB: Number of bytes (in units of 128 KB) used by write I/O operations in transport mode.#
+RRS5ERCT: Response time (in units of 16 milliseconds) required for read I/O operations in command mode.#
+RRS5EWCT: Response time (in units of 16 milliseconds) required for write I/O operations in command mode.#
+RRS5ERTT: Response time (in units of 16 milliseconds) required for read I/O operations in transport mode.#
+RRS5EWTT: Response time (in units of 16 milliseconds) required for write I/O
+operations in transport mode.#
+RRS5ERCO: Number of CCW and TCW processes in read I/O operations.#
+RRS5EWCO: Number of CCW and TCW processes in write I/O operations.#

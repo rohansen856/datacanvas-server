@@ -1,0 +1,36 @@
+SMFRSDTE: Date (in the form of 0cyydddF) when the record was moved to the SMF buffer.
+SMFRSTME: Time since midnight (in hundredths of a second) when the record was moved to the SMF buffer.
+SMFRSSID: System identification
+SMFRSSSI: Subsystem identification.
+SMFRSIDT: Interval start date (in the same format as SMFRSDTE: 0cyydddF).
+SMFRSITM: Interval start time (time since midnight, in hundredths of a second).
+SMFRSETM: Time from when the record was output in the previous interval (in hundredths of a second).
+SMFRSINT: Value of INTVAL used in the interval.
+SMFRSSYN: Value of SYNCVAL used in the interval.
+SMFRSMDL: Storage system model identifier.
+SMFRSMIC: Storage system microcode version.
+SMFRSSN: Storage system serial number.
+RRS3MPID: ID of the MP blade or MP unit.
+RRS3CLID: Number of the CLPR.
+RRS3CLNM: Name of the CLPR.
+RRS3CCUR: Usage rate of the CLPR cache (in hundredths of a percent).
+RRS3CWPU: Usage rate of write-pending data in the CLPR cache (in hundredths of a percent).
+RRS3CFPU: Usage rate of the data for which CFW is pending in the CLPR cache (in hundredths of a percent).
+RRS3CSFU: Usage rate of the sidefile in the CLPR cache (in hundredths of a percent).
+RRS3CRRO: Number of random read I/O operations using the CLPR allocated to this MPB or MPU.#2
+RRS3CRRH: Number of cache hits of random read I/O operations using the CLPR allocated to this MPB or MPU.#2
+RRS3CRWO: Number of random write I/O operations using the CLPR allocated to this MPB or MPU.#2
+RRS3CRWH: Number of cache hits of random write I/O operations using the CLPR allocated to this MPB or MPU.#2
+RRS3CSRO: Number of sequential read I/O operations using the CLPR allocated to this MPB or MPU.#2
+RRS3CSRH: Number of cache hits of sequential read I/O operations using the CLPR allocated to this MPB or MPU.#2
+RRS3CSWO: Number of sequential write I/O operations using the  CLPR allocated to this MPB or MPU.#2
+RRS3CSWH: Number of cache hits of sequential write I/O operations using the CLPR allocated to this MPB or MPU.#2
+RRS3CFRH: Number of cache hits of CFW read operations using the CLPR allocated to this MPB or MPU.#2
+RRS3CFWO: Number of CFW operations using the CLPR allocated to this MPB or MPU.#2
+RRS3CFRO: Number of CFW read operations using the CLPR allocated to this MPB.#2
+RRS3CFWH: Number of cache hits of CFW operations using the CLPR allocated to this MPB or MPU.#2
+RRS3CSOD: Number of sequential data transfers from the drive to the cache by using the CLPR allocated to this MPB or MPU.#2,#3
+RRS3CNOD: Number of normal data transfers from the drive to the cache by using the CLPR allocated to this MPB or MPU.#2, #3
+RRS3CNOC: Number of data transfers from the cache to the drive by using the CLPR allocated to this MPB or MPU.#2, #3
+RRS3CNBD: Amount of data (in units of 128 KB) transferred from the drive to the cache by using the CLPR allocated to this MPB or MPU.#2, #4
+RRS3CNBC: Amount of data (in units of 128 KB) transferred from the cache to the drive by using the CLPR allocated to this MPB or MPU.#2, #4

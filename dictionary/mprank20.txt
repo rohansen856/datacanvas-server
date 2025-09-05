@@ -1,0 +1,18 @@
+SMFRSDTE: Date (in the form of 0cyydddF) when the record was moved to the SMF buffer.
+SMFRSTME: Time since midnight (in hundredths of a second) when the record was moved to the SMF buffer.
+SMFRSSID: System identification
+SMFRSSSI: Subsystem identification.
+SMFRSIDT: Interval start date (in the same format as SMFRSDTE: 0cyydddF).
+SMFRSITM: Interval start time (time since midnight, in hundredths of a second).
+SMFRSETM: Time from when the record was output in the previous interval (in hundredths of a second).
+SMFRSINT: Value of INTVAL used in the interval.
+SMFRSSYN: Value of SYNCVAL used in the interval.
+SMFRSMDL: Storage system model identifier.
+SMFRSMIC: Storage system microcode version.
+SMFRSSN: Storage system serial number.
+RRS6MPB: ID of the MP blade or MP unit.
+RRS6MP: Sequence number of the MP in the MP blade or MP unit.
+RRS6RPTY: Processing type.
+RRS6ROWN: Resource owner name.
+RRS6RUR: Rate of MPB or MPU usage by the resource (in hundredths of a percent).
+RRS6RID: Resource ID.

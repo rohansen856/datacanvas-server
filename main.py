@@ -36,9 +36,18 @@ import seaborn as sns
 
 # Database imports
 from database import (
-    db_manager, dataset_crud, DatabaseManager, DatasetCRUD,
-    Dataset, GovernedView, DataOperation, ProjectSnapshot
+    db_manager, source_db_manager, dataset_crud, DatabaseManager, SourceDatabaseManager, DatasetCRUD,
+    Dataset, GovernedView, DataOperation, ProjectSnapshot, SOURCE_DATABASE, WORK_DATABASE
 )
+
+# Column metadata imports
+from column_metadata import (
+    get_column_description, get_enhanced_column_info, detect_table_type,
+    get_table_columns_with_descriptions, get_metric_categories, COLUMN_METADATA
+)
+
+# Correlation analysis imports
+from correlation_analysis import correlation_analyzer, BIGHMAI_DATA_START, BIGHMAI_DATA_END
 
 # Load environment variables
 load_dotenv()
@@ -62,14 +71,23 @@ class DataManager:
         self._data_source = "memory"  # "memory" or "mysql"
         self._mysql_available = False
         
-        # Test MySQL connection
+        # Test MySQL connections
         try:
             self._mysql_available = db_manager.test_connection()
+            self._source_available = source_db_manager.test_source_connection()
+            
             if self._mysql_available:
                 db_manager.init_db()
-                print("✅ MySQL connection established")
+                print(f"✅ Working database connection established: {WORK_DATABASE}")
+            
+            if self._source_available:
+                print(f"✅ Source database connection established: {SOURCE_DATABASE}")
+            
+            if not self._mysql_available and not self._source_available:
+                print("⚠️ No database connections available")
+                print("📝 Fallback to CSV-only mode")
         except Exception as e:
-            print(f"⚠️ MySQL not available: {e}")
+            print(f"⚠️ Database connection error: {e}")
             print("📝 Fallback to CSV-only mode")
 
     @property
@@ -109,7 +127,7 @@ class DataManager:
             }
 
         dtypes_counts = df.dtypes.astype(str).value_counts().to_dict()
-        numeric_df = df.select_dtypes(include="number")
+        numeric_df = get_valid_numeric_columns(df)
         
         return {
             "rows": len(df),
@@ -120,14 +138,21 @@ class DataManager:
             "current_section": self._current_section,
             "data_source": self._data_source,
             "mysql_available": self._mysql_available,
+            "source_available": self._source_available,
+            "source_database": SOURCE_DATABASE,
+            "work_database": WORK_DATABASE,
             "current_dataset_id": self._current_dataset_id,
             "message": f"Data loaded successfully. You are in: {self._current_section}"
         }
     
-    # MySQL-specific methods
+    # Database-specific methods
     def is_mysql_available(self) -> bool:
-        """Check if MySQL is available."""
+        """Check if working MySQL database is available."""
         return self._mysql_available
+    
+    def is_source_available(self) -> bool:
+        """Check if source database is available."""
+        return self._source_available
     
     def set_mysql_mode(self, dataset_id: int):
         """Switch to MySQL mode with specific dataset."""
@@ -176,6 +201,22 @@ class DataManager:
         except Exception as e:
             print(f"Error saving to MySQL: {e}")
         return None
+    
+    def load_from_source_table(self, table_name: str, limit: Optional[int] = None) -> bool:
+        """Load data directly from source database table."""
+        if not self._source_available:
+            return False
+        
+        try:
+            df = source_db_manager.load_source_table(table_name, limit)
+            if not df.empty:
+                self._df = df
+                self._data_source = "source"
+                self.set_lineage(source=f"{SOURCE_DATABASE}.{table_name}")
+                return True
+        except Exception as e:
+            print(f"Error loading from source table {table_name}: {e}")
+        return False
 
 # Global data manager instance
 data_manager = DataManager()
@@ -330,22 +371,57 @@ def save_snapshot(df: pd.DataFrame, label: str) -> str:
     return filename
 
 # ======================================================================================
+# Helper Functions
+# ======================================================================================
+def get_valid_numeric_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Get DataFrame with only valid numeric columns that support statistical operations."""
+    if df.empty:
+        return df
+    
+    # Select numeric columns but exclude timedelta and other problematic types
+    numeric_df = df.select_dtypes(include=["int16", "int32", "int64", "float16", "float32", "float64"])
+    
+    # Additional filtering: remove columns that can't compute basic statistics
+    valid_columns = []
+    for col in numeric_df.columns:
+        try:
+            # Test if the column can compute variance (excludes timedelta, etc.)
+            _ = numeric_df[col].var()
+            valid_columns.append(col)
+        except (TypeError, ValueError):
+            # Skip columns that can't compute variance
+            continue
+    
+    return numeric_df[valid_columns] if valid_columns else pd.DataFrame()
+
+# ======================================================================================
 # Chart Generation Functions
 # ======================================================================================
 def create_correlation_chart(df: pd.DataFrame) -> str:
     """Create a correlation heatmap and return as base64 string"""
-    numeric_df = df.select_dtypes(include="number")
+    numeric_df = get_valid_numeric_columns(df)
+    
     if numeric_df.empty:
-        raise ValueError("No numeric columns available for correlation analysis")
+        raise ValueError("No valid numeric columns available for correlation analysis")
     
     # Limit to top 10 columns by variance to avoid overcrowded plots
     if len(numeric_df.columns) > 10:
-        variance = numeric_df.var().sort_values(ascending=False)
-        top_cols = variance.head(10).index.tolist()
-        numeric_df = numeric_df[top_cols]
+        try:
+            variance = numeric_df.var().sort_values(ascending=False)
+            top_cols = variance.head(10).index.tolist()
+            numeric_df = numeric_df[top_cols]
+        except Exception as e:
+            # If variance calculation still fails, just take first 10 columns
+            numeric_df = numeric_df.iloc[:, :10]
     
     plt.figure(figsize=(10, 8))
     correlation = numeric_df.corr()
+    
+    # Handle case where correlation matrix might have NaN values
+    correlation = correlation.dropna(axis=0, how='all').dropna(axis=1, how='all')
+    
+    if correlation.empty:
+        raise ValueError("Unable to compute correlation matrix - insufficient valid data")
     
     mask = np.triu(np.ones_like(correlation, dtype=bool))
     sns.heatmap(correlation, mask=mask, annot=True, cmap='coolwarm', center=0,
@@ -477,6 +553,84 @@ class DatasetDetailResponse(BaseModel):
     updated_at: datetime
     is_active: bool
 
+# Source database models
+class SourceTableInfo(BaseModel):
+    name: str
+    rows: int
+    columns: int
+    column_info: List[Dict[str, str]]
+    error: Optional[str] = None
+
+class SourceTableDetail(BaseModel):
+    name: str
+    rows: int
+    columns: int
+    column_info: List[Dict[str, str]]
+    sample_data: List[Dict[str, Any]]
+    error: Optional[str] = None
+
+# Column metadata models
+class ColumnMetadata(BaseModel):
+    name: str
+    type: str
+    description: str
+    table_type: str
+
+class TableMetadataResponse(BaseModel):
+    table_name: str
+    table_type: Optional[str]
+    columns: List[ColumnMetadata]
+    metric_categories: Optional[Dict[str, Any]] = None
+
+class MetadataCategoriesResponse(BaseModel):
+    categories: Dict[str, Dict[str, List[str]]]
+    table_types: List[str]
+
+# Correlation analysis models
+class CorrelationRequest(BaseModel):
+    selected_metrics: List[str]
+    start_date: Optional[str] = None
+    end_date: Optional[str] = None
+    limit_per_metric: int = 10000  # Reduced for better performance
+
+class CorrelationInsight(BaseModel):
+    type: str
+    strength: Optional[str] = None
+    direction: Optional[str] = None
+    correlation: Optional[float] = None
+    metric1: Optional[str] = None
+    column1: Optional[str] = None
+    metric2: Optional[str] = None
+    column2: Optional[str] = None
+    text: str
+    description1: Optional[str] = None
+    description2: Optional[str] = None
+
+class CrossCorrelationResult(BaseModel):
+    metric1: str
+    column1: str
+    metric2: str
+    column2: str
+    correlation: float
+    strength: str
+    direction: str
+    method: Optional[str] = None
+    p_value: Optional[float] = None
+    significant: Optional[bool] = None
+    sample_size: Optional[int] = None
+
+class AdvancedCorrelationAnalysisResponse(BaseModel):
+    success: bool
+    error: Optional[str] = None
+    metrics_loaded: List[str] = []
+    data_points: int = 0
+    correlations_found: int = 0
+    correlation_results: Dict[str, Any] = {}
+    insights: List[CorrelationInsight] = []
+    visualizations: Dict[str, str] = {}  # Base64 encoded images
+    available_tables: Dict[str, List[str]] = {}
+    analysis_summary: Dict[str, Any] = {}
+
 # ======================================================================================
 # Database Dependency
 # ======================================================================================
@@ -550,6 +704,26 @@ async def get_dataset_columns():
         columns_info.append(ColumnInfo(name=col, type=col_type))
     
     return {"columns": columns_info}
+
+@app.get("/api/dataset/columns/metadata")
+async def get_dataset_columns_metadata():
+    """Get enhanced column information with descriptions for current dataset"""
+    df = data_manager.df
+    if df.empty:
+        return {"columns": [], "table_type": None}
+    
+    try:
+        column_names = df.columns.tolist()
+        table_type = detect_table_type(column_names)
+        enhanced_columns = get_enhanced_column_info(column_names, table_type)
+        
+        return {
+            "columns": enhanced_columns,
+            "table_type": table_type,
+            "metric_categories": get_metric_categories() if table_type else None
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get column metadata: {str(e)}")
 
 @app.post("/api/dataset/upload")
 async def upload_csv(file: UploadFile = File(...)):
@@ -816,6 +990,9 @@ async def get_mysql_status():
     """Get MySQL connection status"""
     return {
         "mysql_available": data_manager.is_mysql_available(),
+        "source_available": data_manager.is_source_available(),
+        "source_database": SOURCE_DATABASE,
+        "work_database": WORK_DATABASE,
         "current_data_source": data_manager._data_source,
         "current_dataset_id": data_manager._current_dataset_id
     }
@@ -1046,6 +1223,379 @@ async def update_dataset_data(dataset_id: int, db: Session = Depends(get_db)):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to update dataset data: {str(e)}")
+
+# ======================================================================================
+# Source Database API Endpoints
+# ======================================================================================
+
+@app.get("/api/source/status")
+async def get_source_status():
+    """Get source database connection status"""
+    return {
+        "source_available": data_manager.is_source_available(),
+        "source_database": SOURCE_DATABASE,
+        "connection_status": "connected" if data_manager.is_source_available() else "disconnected"
+    }
+
+@app.get("/api/source/tables", response_model=List[SourceTableInfo])
+async def list_source_tables():
+    """List all tables in the source database"""
+    if not data_manager.is_source_available():
+        raise HTTPException(status_code=503, detail="Source database not available")
+    
+    try:
+        tables = source_db_manager.list_source_tables()
+        return [
+            SourceTableInfo(
+                name=table["name"],
+                rows=table["rows"],
+                columns=table["columns"],
+                column_info=table["column_info"],
+                error=table.get("error")
+            )
+            for table in tables
+        ]
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to list source tables: {str(e)}")
+
+@app.get("/api/source/tables/{table_name}", response_model=SourceTableDetail)
+async def get_source_table_info(table_name: str):
+    """Get detailed information about a source table"""
+    if not data_manager.is_source_available():
+        raise HTTPException(status_code=503, detail="Source database not available")
+    
+    try:
+        table_info = source_db_manager.get_source_table_info(table_name)
+        return SourceTableDetail(
+            name=table_info["name"],
+            rows=table_info["rows"],
+            columns=table_info["columns"],
+            column_info=table_info["column_info"],
+            sample_data=table_info.get("sample_data", []),
+            error=table_info.get("error")
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get table info: {str(e)}")
+
+@app.get("/api/source/tables/{table_name}/metadata", response_model=TableMetadataResponse)
+async def get_source_table_metadata(table_name: str):
+    """Get metadata and column descriptions for a source table"""
+    if not data_manager.is_source_available():
+        raise HTTPException(status_code=503, detail="Source database not available")
+    
+    try:
+        table_info = source_db_manager.get_source_table_info(table_name)
+        column_names = [col["name"] for col in table_info["column_info"]]
+        
+        # Detect table type and get enhanced column info
+        table_type = detect_table_type(column_names)
+        enhanced_columns = get_enhanced_column_info(column_names, table_type)
+        
+        columns_metadata = [
+            ColumnMetadata(
+                name=col["name"],
+                type=col["type"],
+                description=col["description"],
+                table_type=col["table_type"]
+            )
+            for col in enhanced_columns
+        ]
+        
+        # Get metric categories if applicable
+        metric_categories = None
+        if table_type:
+            metric_categories = get_metric_categories()
+        
+        return TableMetadataResponse(
+            table_name=table_name,
+            table_type=table_type,
+            columns=columns_metadata,
+            metric_categories=metric_categories
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get table metadata: {str(e)}")
+
+@app.get("/api/source/tables/{table_name}/data", response_model=DataResponse)
+async def get_source_table_data(table_name: str, limit: Optional[int] = Query(1000)):
+    """Get data from a source table"""
+    if not data_manager.is_source_available():
+        raise HTTPException(status_code=503, detail="Source database not available")
+    
+    try:
+        df = source_db_manager.load_source_table(table_name, limit)
+        if df.empty:
+            return DataResponse(columns=[], data=[])
+        
+        return DataResponse(
+            columns=df.columns.tolist(),
+            data=df.to_dict('records')
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get table data: {str(e)}")
+
+@app.post("/api/source/tables/{table_name}/load")
+async def load_source_table_to_memory(table_name: str, limit: Optional[int] = Query(None)):
+    """Load a source table into memory for analysis"""
+    if not data_manager.is_source_available():
+        raise HTTPException(status_code=503, detail="Source database not available")
+    
+    try:
+        success = data_manager.load_from_source_table(table_name, limit)
+        if not success:
+            raise HTTPException(status_code=404, detail="Table not found or failed to load")
+        
+        return {"message": f"Source table {table_name} loaded into memory successfully"}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to load source table: {str(e)}")
+
+@app.post("/api/source/query")
+async def execute_source_query(request: CommandRequest):
+    """Execute a read-only query on the source database"""
+    if not data_manager.is_source_available():
+        raise HTTPException(status_code=503, detail="Source database not available")
+    
+    try:
+        df = source_db_manager.execute_source_query(request.command)
+        if df.empty:
+            return {"message": "Query executed successfully but returned no data", "columns": [], "data": []}
+        
+        # Load the query result into memory
+        data_manager.df = df
+        data_manager.set_lineage(source=f"Query on {SOURCE_DATABASE}: {request.command[:100]}...")
+        data_manager._data_source = "source_query"
+        
+        return {
+            "message": f"Query executed successfully. Loaded {len(df)} rows into memory.",
+            "columns": df.columns.tolist(),
+            "rows": len(df)
+        }
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to execute query: {str(e)}")
+
+# ======================================================================================
+# Metadata API Endpoints
+# ======================================================================================
+
+@app.get("/api/metadata/categories", response_model=MetadataCategoriesResponse)
+async def get_metadata_categories():
+    """Get all metric categories and table types"""
+    try:
+        return MetadataCategoriesResponse(
+            categories=get_metric_categories(),
+            table_types=list(COLUMN_METADATA.keys())
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get metadata categories: {str(e)}")
+
+@app.get("/api/metadata/column/{column_name}")
+async def get_column_metadata(column_name: str, table_hint: Optional[str] = Query(None)):
+    """Get metadata for a specific column"""
+    try:
+        description = get_column_description(column_name, table_hint)
+        if not description:
+            raise HTTPException(status_code=404, detail=f"No metadata found for column: {column_name}")
+        
+        return {
+            "column_name": column_name,
+            "description": description,
+            "table_hint": table_hint
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get column metadata: {str(e)}")
+
+@app.get("/api/metadata/table/{table_type}")
+async def get_table_metadata(table_type: str):
+    """Get all column metadata for a specific table type"""
+    try:
+        columns_with_descriptions = get_table_columns_with_descriptions(table_type)
+        if not columns_with_descriptions:
+            raise HTTPException(status_code=404, detail=f"No metadata found for table type: {table_type}")
+        
+        return {
+            "table_type": table_type,
+            "columns": [
+                {
+                    "name": col_name,
+                    "description": description
+                }
+                for col_name, description in columns_with_descriptions.items()
+            ]
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get table metadata: {str(e)}")
+
+# ======================================================================================
+# Cross-Metric Correlation Analysis API Endpoints
+# ======================================================================================
+
+@app.get("/api/correlation/available-metrics")
+async def get_available_correlation_metrics():
+    """Get available metric types and tables for correlation analysis"""
+    try:
+        available_tables = correlation_analyzer.get_available_metric_tables()
+        return {
+            "available_tables": available_tables,
+            "metric_types": list(available_tables.keys()),
+            "total_tables": sum(len(tables) for tables in available_tables.values()),
+            "data_range": {
+                "start_date": BIGHMAI_DATA_START.strftime('%Y-%m-%d'),
+                "end_date": BIGHMAI_DATA_END.strftime('%Y-%m-%d'),
+                "description": f"Data available from {BIGHMAI_DATA_START.strftime('%B %d, %Y')} to {BIGHMAI_DATA_END.strftime('%B %d, %Y')}"
+            }
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get available metrics: {str(e)}")
+
+@app.post("/api/correlation/analyze", response_model=AdvancedCorrelationAnalysisResponse)
+async def run_correlation_analysis(request: CorrelationRequest):
+    """Run cross-metric correlation analysis"""
+    try:
+        # Validate that at least 1 metric is selected (now supports single metric analysis)
+        if len(request.selected_metrics) < 1:
+            return AdvancedCorrelationAnalysisResponse(
+                success=False,
+                error="Please select at least 1 metric for analysis"
+            )
+        
+        # Parse dates if provided
+        start_date = None
+        end_date = None
+        
+        # Define available data range (BigHMAI database range)
+        min_allowed_date = BIGHMAI_DATA_START
+        max_allowed_date = BIGHMAI_DATA_END
+        
+        if request.start_date:
+            try:
+                start_date = datetime.fromisoformat(request.start_date.replace('Z', '+00:00'))
+            except ValueError:
+                start_date = datetime.strptime(request.start_date, '%Y-%m-%d')
+            
+            # Validate start date is within allowed range
+            if start_date < min_allowed_date or start_date > max_allowed_date:
+                return AdvancedCorrelationAnalysisResponse(
+                    success=False,
+                    error=f"Start date must be between October 15, 2023 and November 15, 2023. Selected: {start_date.strftime('%Y-%m-%d')}"
+                )
+        
+        if request.end_date:
+            try:
+                end_date = datetime.fromisoformat(request.end_date.replace('Z', '+00:00'))
+            except ValueError:
+                end_date = datetime.strptime(request.end_date, '%Y-%m-%d')
+            
+            # Validate end date is within allowed range
+            if end_date < min_allowed_date or end_date > max_allowed_date:
+                return AdvancedCorrelationAnalysisResponse(
+                    success=False,
+                    error=f"End date must be between October 15, 2023 and November 15, 2023. Selected: {end_date.strftime('%Y-%m-%d')}"
+                )
+        
+        # Validate date range order
+        if start_date and end_date and start_date > end_date:
+            return AdvancedCorrelationAnalysisResponse(
+                success=False,
+                error="Start date must be before end date"
+            )
+        
+        # Run spike correlation analysis
+        result = correlation_analyzer.run_spike_cross_metric_analysis(
+            selected_metrics=request.selected_metrics,
+            start_date=start_date,
+            end_date=end_date,
+            limit_per_metric=request.limit_per_metric
+        )
+        
+        # Convert to response model
+        if result["success"]:
+            insights = [
+                CorrelationInsight(**{k: v for k, v in insight.items() if k in CorrelationInsight.__fields__}) 
+                for insight in result.get("insights", [])
+            ]
+            
+            # Convert spike events DataFrames to serializable format
+            spike_events_serializable = {}
+            spike_events = result.get("spike_results", {}).get("spike_events", {})
+            for column_name, spike_df in spike_events.items():
+                if hasattr(spike_df, 'to_dict'):  # It's a DataFrame
+                    spike_events_serializable[column_name] = spike_df.to_dict('records')
+                else:
+                    spike_events_serializable[column_name] = spike_df
+
+            return AdvancedCorrelationAnalysisResponse(
+                success=True,
+                metrics_loaded=result.get("metrics_loaded", []),
+                data_points=result.get("data_points", 0),
+                correlations_found=result.get("coincident_events", 0),  # Use coincident events as correlation count
+                correlation_results={
+                    'spike_events': spike_events_serializable,
+                    'coincident_events': result.get("spike_results", {}).get("coincident_events", []),
+                    'business_patterns': result.get("spike_results", {}).get("business_patterns", {}),
+                    'analysis_summary': result.get("analysis_summary", {})
+                },
+                insights=insights,
+                visualizations=result.get("visualizations", {}),
+                available_tables=result.get("available_tables", {}),
+                analysis_summary=result.get("analysis_summary", {})
+            )
+        else:
+            return AdvancedCorrelationAnalysisResponse(
+                success=False,
+                error=result.get("error", "Unknown error occurred")
+            )
+    
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Correlation analysis failed: {str(e)}")
+
+@app.get("/api/correlation/debug/{table_name}")
+async def debug_table_structure(table_name: str):
+    """Debug endpoint to examine table structure and sample data"""
+    try:
+        # Get basic table info
+        table_info = source_db_manager.get_source_table_info(table_name)
+        
+        # Load a small sample to examine structure
+        sample_query = f"SELECT * FROM {table_name} LIMIT 10"
+        sample_data = source_db_manager.execute_source_query(sample_query)
+        
+        debug_info = {
+            "table_name": table_name,
+            "table_info": table_info,
+            "sample_data": sample_data.to_dict('records') if sample_data is not None and not sample_data.empty else [],
+            "columns": list(sample_data.columns) if sample_data is not None and not sample_data.empty else [],
+            "sample_count": len(sample_data) if sample_data is not None else 0
+        }
+        
+        # Add column data types and sample values
+        if sample_data is not None and not sample_data.empty:
+            debug_info["column_details"] = {}
+            for col in sample_data.columns:
+                debug_info["column_details"][col] = {
+                    "dtype": str(sample_data[col].dtype),
+                    "sample_values": sample_data[col].dropna().head(5).tolist(),
+                    "null_count": sample_data[col].isna().sum(),
+                    "unique_count": sample_data[col].nunique()
+                }
+        
+        return debug_info
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Debug failed: {str(e)}")
+
+@app.get("/api/correlation/page")
+async def serve_correlation_page():
+    """Serve the correlation analysis page"""
+    return templates.TemplateResponse(
+        "correlation.html",
+        {"request": {}, "title": "Cross-Metric Correlation Analysis"}
+    )
 
 # ======================================================================================
 # Main entry point

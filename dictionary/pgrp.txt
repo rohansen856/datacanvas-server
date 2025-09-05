@@ -1,0 +1,28 @@
+SMFRSDTE: Date (in the form of 0cyydddF) when the record was moved to the SMF buffer.
+SMFRSTME: Time since midnight (in hundredths of a second) when the record was moved to the SMF buffer.
+SMFRSSID: System identification
+SMFRSSSI: Subsystem identification.
+SMFRSIDT: Interval start date (in the same format as SMFRSDTE: 0cyydddF).
+SMFRSITM: Interval start time (time since midnight, in hundredths of a second).
+SMFRSETM: Time from when the record was output in the previous interval (in hundredths of a second).
+SMFRSINT: Value of INTVAL used in the interval.
+SMFRSSYN: Value of SYNCVAL used in the interval.
+SMFRSMDL: Storage system model identifier.
+SMFRSMIC: Storage system microcode version.
+SMFRSSN: Storage system serial number.
+RRS4PGID: Parity group number.
+RRS4PGSC: Sub number of the parity group.
+RRS4PSID: Sub number of the parity group.
+RRS4CLID: Number of the CLPR to which the parity group is assigned.
+RRS4TYPE: Parity group type.
+RRS4MDEL: Disk model.
+RRS4RLVL: RAID level.
+RRS4PLID: Pool ID.
+RRS4BEMU: Base emulation type of the parity group.
+RRS4SODC: Number of times that sequential data is transferred from a drive to the cache.
+RRS4RODC: Number of times that random data is transferred from a drive to the cache.
+RRS4NOCD: Number of times that data is transferred from the cache to a drive.
+RRS4NBDC: Amount of data (in units of 128 KB) transferred from a drive to the cache.
+RRS4NBCD: Amount of data (in units of 128 KB) transferred from the cache to a drive.
+RRS4NTDC: Busy time (in milliseconds) for data transfer from a drive to the cache.
+RRS4NTCD: Busy time (in milliseconds) for data transfer from the cache to a drive.

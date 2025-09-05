@@ -1,0 +1,29 @@
+SMFRSDTE: Date (in the form of 0cyydddF) when the record was moved to the SMF buffer.
+SMFRSTME: Time since midnight (in hundredths of a second) when the record was moved to the SMF buffer.
+SMFRSSID: System identification
+SMFRSSSI: Subsystem identification.
+SMFRSIDT: Interval start date (in the same format as SMFRSDTE: 0cyydddF).
+SMFRSITM: Interval start time (time since midnight, in hundredths of a second).
+SMFRSETM: Time from when the record was output in the previous interval (in hundredths of a second).
+SMFRSINT: Value of INTVAL used in the interval.
+SMFRSSYN: Value of SYNCVAL used in the interval.
+SMFRSMDL: Storage system model identifier.
+SMFRSMIC: Storage system microcode version.
+SMFRSSN: Storage system serial number.
+RRS3MPID: ID of the MP blade or MP unit.
+RRS3MPNM: Name of the MP blade or MP unit.
+RRS3MUR: Rate of MPB or MPU usage (in hundredths of a percent).#
+RRS3MUOT: Rate of MPB or MPU usage by Open Target operations (in
+hundredths of a percent).#
+RRS3MUOI: Rate of MPB or MPU usage by Open Initiator operations
+(in hundredths of a percent).#
+RRS3MUOE: Rate of MPB or MPU usage by Open External operations
+(in hundredths of a percent).#
+RRS3MUMT: Rate of MPB or MPU usage by MF Target operations (in
+hundredths of a percent).#
+RRS3MUMI: Rate of MPB or MPU usage by MF Initiator operations (in
+hundredths of a percent).#
+RRS3MUBE: Rate of MPB or MPU usage by DKA operations (in
+hundredths of a percent).#
+RRS3MURO: Rate of MPB or MPU usage by asynchronous operations
+other than port or DKA operations (in hundredths of a percent).#

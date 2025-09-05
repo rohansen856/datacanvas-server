@@ -1,0 +1,55 @@
+SMFRSDTE: Date (in the form of 0cyydddF) when the record was moved to the SMF buffer.
+SMFRSTME: Time since midnight (in hundredths of a second) when the record was moved to the SMF buffer.
+SMFRSSID: System identification
+SMFRSSSI: Subsystem identification.
+SMFRSIDT: Interval start date (in the same format as SMFRSDTE: 0cyydddF).
+SMFRSITM: Interval start time (time since midnight, in hundredths of a second).
+SMFRSETM: Time from when the record was output in the previous interval (in hundredths of a second).
+SMFRSINT: Value of INTVAL used in the interval.
+SMFRSSYN: Value of SYNCVAL used in the interval.
+SMFRSMDL: Storage system model identifier.
+SMFRSSN: Storage system serial number.
+SMFRSMIC: Storage system microcode version.
+LDEVID: LDEV ID (LDKC:CU:CCA)
+RRS2CU: CU number
+RRS2CCA: CCA number
+RRS2SSID: Subsystem ID (SSID)
+RRS2DEVN: Device number
+RRS2VSN: Volume serial number
+RRS2STOR: Storage type
+RRS2CYL: Number of cylinders
+RRS2SCS: Number of tracks per cylinder
+RRS2DVN: Device name
+RRS2TYPE: Device type
+RRS2CLID: CLPR number
+RRS2MPID: MP blade ID
+RRS2PLID: Pool ID
+RRS2PGRP: Parity group number
+RRS2PSUB: Parity group sub number
+RRS2EMUT: Emulation type
+• x0093: 3390-3
+• x0099: 3390-9
+• x009F: 3390-L (3390-27)
+• x009E: 3390-M (3390-54)
+• x009A: 3390-A
+• x009B: 3390-V (Pool Volume)#1
+RRS2DTOD: Time when the record information was obtained (in total number of
+seconds since Jan 1, 1970).
+RRS2BR: Number of random read I/O operations.
+RRS2BRH: Number of cache hits of random read I/O operations
+RRS2BW: Number of random write I/O operations
+RRS2BWH: Number of cache hits of random write I/O operations.
+RRS2SR: Number of sequential read I/O operations.
+RRS2SRH: Number of cache hits of sequential read I/O operations.
+RRS2SW: Number of sequential write I/O operations.
+RRS2SWH: Number of cache hits of sequential write I/O operations
+RRS2CFR: Number of CFW (Cache Fast Write) read I/O operations.
+RRS2CFRH: Number of cache hits of CFW (Cache Fast Write) read I/O
+operations.
+RRS2CFW: Number of CFW (Cache Fast Write) write I/O operations.
+RRS2CFWH: Number of cache hits of CFW (Cache Fast Write) write I/O operations.
+RRS2STRK: Number of staging tracks.
+RRS2OTRK: Number of offload tracks.
+RRS2CTRK: Number of cache-to-cache copy tracks.
+RRS2RTRD: Read track hit rate.
+RRS2RTWR: Write track hit rate.
